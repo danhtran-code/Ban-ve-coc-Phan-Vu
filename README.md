@@ -29,6 +29,17 @@ rồi chạy `run.bat`), sau đó mở `http://<IP máy chạy app>:8000`. Đổ
 Bản vẽ dùng font Segoe UI (có sẵn trên Windows). Trên Linux, ảnh xem trước dùng font thay thế,
 còn file DXF mở bằng AutoCAD vẫn hiện đúng font.
 
+## Chạy bằng Docker / đưa lên máy chủ
+
+```bash
+podman build -t ban-ve-coc .        # hoặc docker build
+podman run -p 8000:7860 ban-ve-coc  # mở http://127.0.0.1:8000
+```
+
+Container dùng font Open Sans thay cho Segoe UI để vẽ ảnh xem trước và PDF, vì Segoe UI không được
+phép đóng kèm. File DXF vẫn ghi font Segoe UI nên AutoCAD hiện đúng. Cùng Dockerfile này chạy được
+trên Hugging Face Spaces (Docker), Render hoặc máy chủ của công ty.
+
 ## Cấu trúc
 
 - `coc.py`: bộ dựng bản vẽ, tham số hoá từ bản vẽ PHC-C1100-D-CO11260000. Hàm `build(params, out_dir)`.
