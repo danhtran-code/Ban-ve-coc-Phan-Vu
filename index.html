@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bản vẽ chuẩn cọc đóng – Phan Vũ</title>
+<style>
+  :root {
+    --ink: #1d2433; --muted: #5d6677; --line: #d9dee7; --bg: #f4f6f9; --card: #fff;
+    --brand: #0b3d6e; --brand-2: #0f5aa3; --warn-bg: #fff6e0; --warn: #8a5a00; --err-bg: #fde8e8; --err: #a32020;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  header { background: var(--brand); color: #fff; padding: 12px 22px; display: flex; align-items: baseline; gap: 16px; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  header span { opacity: .8; font-size: 13px; }
+  main { display: grid; grid-template-columns: minmax(420px, 560px) 1fr; gap: 18px; padding: 18px; height: calc(100vh - 84px); }
+  form { overflow-y: auto; padding-right: 6px; }
+  fieldset { background: var(--card); border: 1px solid var(--line); border-radius: 8px; margin: 0 0 12px; padding: 10px 14px 12px; }
+  legend { font-weight: 600; color: var(--brand); padding: 0 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px 10px; }
+  .grid.wide { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  label { display: block; font-size: 12px; color: var(--muted); }
+  label > input, label > select { display: block; margin-top: 3px; }
+  #groups { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  #groups fieldset.full { grid-column: 1 / -1; }
+  label b { color: var(--ink); font-weight: 600; }
+  input, select { font: inherit; padding: 5px 7px; border: 1px solid var(--line); border-radius: 5px; background: #fff; color: var(--ink); width: 100%; }
+  input:focus, select:focus { outline: 2px solid #9cc3ef; border-color: var(--brand-2); }
+  input[readonly] { background: #eef1f5; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .row { display: flex; gap: 8px; align-items: end; }
+  .row > label { flex: 1; }
+  button { font: inherit; border: 1px solid var(--brand); background: #fff; color: var(--brand); padding: 6px 12px; border-radius: 5px; cursor: pointer; }
+  button.primary { background: var(--brand); color: #fff; font-weight: 600; padding: 9px 18px; }
+  button:disabled { opacity: .55; cursor: progress; }
+  .actions { position: sticky; bottom: 0; background: linear-gradient(transparent, var(--bg) 30%); padding: 14px 0 4px; display: flex; gap: 10px; align-items: center; }
+  details summary { cursor: pointer; font-weight: 600; color: var(--brand); }
+  section.preview { background: var(--card); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; min-height: 0; }
+  .toolbar { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .toolbar .title { font-weight: 600; margin-right: auto; }
+  .toolbar a, .toolbar button { text-decoration: none; border: 1px solid var(--brand); color: var(--brand); padding: 5px 11px; border-radius: 5px; font-size: 13px; }
+  .toolbar .main { background: var(--brand); color: #fff; }
+  .img { flex: 1; overflow: auto; display: flex; align-items: flex-start; justify-content: center; padding: 12px; background: #e9ecf1; }
+  .img canvas { max-width: 100%; box-shadow: 0 1px 6px rgba(0,0,0,.18); background: #fff; }
+  .empty { margin: auto; color: var(--muted); text-align: center; max-width: 420px; }
+  .msg { padding: 8px 14px; font-size: 13px; }
+  .msg.warn { background: var(--warn-bg); color: var(--warn); }
+  .msg.err { background: var(--err-bg); color: var(--err); }
+  .msg ul { margin: 4px 0 0 18px; padding: 0; }
+  .badge { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; background: #e6eef8; color: var(--brand); }
+  @media (max-width: 1000px) { #groups { grid-template-columns: 1fr; } main { grid-template-columns: 1fr; height: auto; } form { overflow: visible; } section.preview { min-height: 70vh; } }
+  button { white-space: nowrap; }
+  .img canvas { cursor: zoom-in; }
+  .img.zoom canvas { max-width: none; width: 250%; cursor: zoom-out; }
+  footer { font-size: 12px; color: var(--muted); padding: 0 18px 12px; }
+  footer a { color: var(--brand-2); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Bản vẽ chuẩn cọc đóng ly tâm</h1>
+  <span>Template Phan Vũ · A3 · xuất DXF / PDF / PNG · chạy ngay trên trình duyệt</span>
+</header>
+<main>
+  <form id="f" autocomplete="off">
+    <fieldset>
+      <legend>Loại cọc</legend>
+      <div class="grid">
+        <label><b>Mẫu có sẵn</b><select id="preset"></select></label>
+        <label><b>Tiền tố</b><select name="TIEN_TO"><option>PHC</option><option>PC</option></select></label>
+        <label><b>Loại (cấp)</b><select name="LOAI"><option>A</option><option>AB</option><option>B</option><option selected>C</option></select></label>
+      </div>
+    </fieldset>
+    <div id="groups"></div>
+
+    <fieldset>
+      <legend>Lỗ thông hơi</legend>
+      <div class="grid">
+        <label><b>Bố trí</b>
+          <select name="VENT">
+            <option value="auto">Tự động (D ≥ 700)</option>
+            <option value="true">Có</option>
+            <option value="false">Không</option>
+          </select></label>
+        <label><b>Đường kính lỗ</b> (mm)<input name="VENT_D" type="number" step="any"></label>
+        <label><b>Cách đầu cọc</b> (× Do)<input name="VENT_K" type="number" step="any"></label>
+      </div>
+      <div class="hint" id="ventHint"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Khung tên</legend>
+      <div class="row">
+        <label><b>Số hiệu bản vẽ *</b><input name="SO_HIEU_BV" required placeholder="VD: PHC-C1100-D-CO11260000"></label>
+        <button type="button" id="goiY">Gợi ý</button>
+      </div>
+      <div class="grid wide" style="margin-top:8px">
+        <label><b>Tên bản vẽ</b><input name="TEN_BAN_VE" placeholder="Tự động: CỌC ĐÓNG PHC-C…"></label>
+        <label><b>Tên bản vẽ (EN)</b><input name="TEN_BAN_VE_EN" placeholder="Tự động: DRIVEN SPUN PILE …"></label>
+      </div>
+      <div class="grid" style="margin-top:8px">
+        <label><b>Phiên bản</b><input name="PHIEN_BAN"></label>
+        <label><b>Tờ</b><input name="SO_TO"></label>
+        <label><b>Ngày phát hành</b><input name="NGAY_PH" placeholder="Hôm nay"></label>
+      </div>
+      <div class="grid wide" style="margin-top:8px">
+        <label><b>Thiết kế</b><input name="NGUOI_TK"></label>
+        <label><b>Kiểm tra</b><input name="NGUOI_KT"></label>
+        <label><b>Phê duyệt</b><input name="NGUOI_PD"></label>
+      </div>
+      <details style="margin-top:10px">
+        <summary>Nhà máy, dự án, hạng mục</summary>
+        <div class="grid wide" style="margin-top:8px">
+          <label><b>Nhà máy</b><input name="DON_VI_AP_DUNG"></label>
+          <label><b>Nhà máy (EN)</b><input name="DON_VI_AP_DUNG_EN"></label>
+          <label><b>Dự án</b><input name="TEN_DU_AN"></label>
+          <label><b>Dự án (EN)</b><input name="TEN_DU_AN_EN"></label>
+          <label><b>Hạng mục</b><input name="HANG_MUC"></label>
+          <label><b>Hạng mục (EN)</b><input name="HANG_MUC_EN"></label>
+        </div>
+      </details>
+    </fieldset>
+
+    <div class="actions">
+      <button class="primary" id="go" type="submit">Cập nhật bản vẽ</button>
+      <button type="button" id="reset">Về mẫu đang chọn</button>
+      <span class="hint" id="status"></span>
+    </div>
+  </form>
+
+  <section class="preview">
+    <div class="toolbar" id="toolbar" hidden>
+      <span class="title" id="tName"></span>
+      <button type="button" id="bDxf" class="main">Tải DXF</button>
+      <button type="button" id="bPdf">Tải PDF</button>
+      <button type="button" id="bPng">Tải PNG</button>
+      <a href="assets/PhanVu.ctb" download title="Bảng nét in cho AutoCAD">PhanVu.ctb</a>
+    </div>
+    <div id="msgs"></div>
+    <div class="img" id="img">
+      <div class="empty" id="empty">Đang chuẩn bị…<br>Bản vẽ A3 theo template Phan Vũ sẽ hiện ở đây và tự cập nhật khi bạn sửa thông số.</div>
+      <canvas id="cv" hidden></canvas>
+    </div>
+  </section>
+</main>
+<footer>Bản vẽ được dựng ngay trong trình duyệt, thông số không gửi đi đâu. File DXF (R2010) mở bằng AutoCAD; in với bảng nét PhanVu.ctb.
+  Ảnh xem trước và PDF dùng font Open Sans thay cho Segoe UI. ·
+  <a href="https://github.com/danhtran-code/Ban-ve-coc-Phan-Vu">Mã nguồn</a></footer>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

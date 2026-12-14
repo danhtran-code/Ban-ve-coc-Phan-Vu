@@ -1,0 +1,11 @@
+{
+  "name": "ban-ve-coc-phan-vu",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Xuất bản vẽ chuẩn cọc đóng ly tâm PHC/PC theo template Phan Vũ, chạy hoàn toàn trên trình duyệt",
+  "scripts": {
+    "test": "node tools/test_node.mjs"
+  },
+  "license": "UNLICENSED"
+}
