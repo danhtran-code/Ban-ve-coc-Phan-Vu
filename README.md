@@ -21,6 +21,31 @@ Thông số nhập gần nhất được lưu trong trình duyệt, lần sau m�
 Tỷ lệ các hình tự chọn theo Do để tờ A3 giữ bố cục của bản mẫu (D1100: hình chiếu 1:50,
 mặt cắt 1:40, hàn nối 1:20). Nếu bố cục không vừa, trang hiện cảnh báo để xem lại.
 
+## Danh mục tham khảo
+
+Khung **Danh mục tham khảo** liệt kê 1.384 loại cọc thống kê từ bảng tổng hợp các loại cọc (1.527 dòng
+dùng được, D300–D1000). Lọc theo đường kính, kiểu mũi, có/không thép gia cường; cột *Lần* là số lần
+loại đó xuất hiện trong bảng. Bấm một dòng để điền thông số vào form.
+
+Bảng tổng hợp không có chi tiết A (w, h, hw1), mũi thép (Tm, Tg, hw2), bản táp, L2, tc khi có bản táp,
+số lớp đai đầu, Mcr/Mu. Các ô này được **suy ra theo tỷ lệ bản PHC-C1100** và tô vàng để kiểm tra lại;
+Mcr, Mu để trống (bảng ghi "......"). Thống kê chi tiết: `assets/danh_muc_coc_bao_cao.md`.
+
+Sinh lại danh mục khi bảng tổng hợp thay đổi (file `.ods` đặt ở thư mục gốc repo):
+
+```bash
+uv run --script python/tools/prep_catalog.py "tong hop cac loai coc.ods"
+node tools/test_catalog.mjs        # dựng thử mọi loại cọc trong danh mục
+```
+
+## Thép đai và mũi cọc
+
+- **Vùng đai đầu / vùng đai đôi** nhập số mm, `2Do`, hoặc theo chiều dài đoạn cọc `L`, `L/4`, `0.1L`.
+  Vùng đai đôi đặt quanh L/5 tính từ mỗi đầu; nhập `0` nếu không có. Vùng đai đầu `L` là đai dày suốt
+  đoạn cọc. Trên hình chiếu các vùng chỉ là sơ đồ, chiều dài thật ghi trên kích thước và ghi chú.
+- **Kiểu mũi**: mũi thép 6 cánh (có hướng nhìn F, mặt cắt 3-3) hoặc mũi bằng (đoạn mũi có mặt bích
+  như đầu trên).
+
 ## Font
 
 File DXF ghi kiểu chữ Segoe UI như template, nên AutoCAD trên Windows hiện đúng font.
@@ -49,6 +74,7 @@ rồi mở địa chỉ máy chủ in ra.
 | `js/dxf.js` | Ghi DXF R2010 bằng cách chèn đối tượng vào `assets/template_base.dxf` |
 | `js/paint.js` | Vẽ ảnh xem trước / PNG (Canvas) và PDF (jsPDF) |
 | `js/font.js` | Đo bề rộng chữ từ file TTF |
+| `js/catalog.js` | Danh mục tham khảo: đọc `assets/danh_muc_coc.json`, suy các ô thiếu |
 | `assets/` | Template DXF đã chuẩn bị, `sheet.json` (khung tên, logo, mẫu hatch), `PhanVu.ctb` |
 | `fonts/`, `vendor/` | Open Sans, jsPDF 2.5.2 (giấy phép MIT) |
 | `python/` | Bản Python gốc (FastAPI + ezdxf) và công cụ sinh lại `assets/` |

@@ -17,7 +17,7 @@
   header span { opacity: .8; font-size: 13px; }
   main { display: grid; grid-template-columns: minmax(420px, 560px) 1fr; gap: 18px; padding: 18px; height: calc(100vh - 84px); }
   form { overflow-y: auto; padding-right: 6px; }
-  fieldset { background: var(--card); border: 1px solid var(--line); border-radius: 8px; margin: 0 0 12px; padding: 10px 14px 12px; }
+  fieldset { min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; margin: 0 0 12px; padding: 10px 14px 12px; }
   legend { font-weight: 600; color: var(--brand); padding: 0 6px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px 10px; }
   .grid.wide { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
@@ -54,6 +54,15 @@
   button { white-space: nowrap; }
   .img canvas { cursor: zoom-in; }
   .img.zoom canvas { max-width: none; width: 250%; cursor: zoom-out; }
+  .cat { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 5px; margin-top: 8px; }
+  .cat table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  .cat th { position: sticky; top: 0; background: #eef1f5; font-weight: 600; text-align: left; }
+  .cat th, .cat td { padding: 3px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .cat tbody tr { cursor: pointer; }
+  .cat tbody tr:hover { background: #eaf2fc; }
+  .cat tbody tr.on { background: #cfe2f8; }
+  input.derived, select.derived { background: #fff4c2; border-color: #e0b84a; }
+  .derived-chip { background: #fff4c2; border: 1px solid #e0b84a; border-radius: 3px; padding: 0 4px; }
   footer { font-size: 12px; color: var(--muted); padding: 0 18px 12px; }
   footer a { color: var(--brand-2); }
 </style>
@@ -72,6 +81,21 @@
         <label><b>Tiền tố</b><select name="TIEN_TO"><option>PHC</option><option>PC</option></select></label>
         <label><b>Loại (cấp)</b><select name="LOAI"><option>A</option><option>AB</option><option>B</option><option selected>C</option></select></label>
       </div>
+    </fieldset>
+    <fieldset>
+      <legend>Danh mục tham khảo</legend>
+      <div class="hint" id="catSum" style="margin:0 0 6px"></div>
+      <div class="grid">
+        <label><b>Đường kính</b><select id="catDo"></select></label>
+        <label><b>Mũi</b><select id="catMui"><option value="">Tất cả</option><option value="nhon">Nhọn</option><option value="bang">Bằng</option></select></label>
+        <label><b>Thép gia cường</b><select id="catGc"><option value="">Tất cả</option><option value="co">Có GC</option><option value="khong">Không GC</option></select></label>
+      </div>
+      <div class="cat"><table>
+        <thead><tr><th title="Số lần xuất hiện trong bảng tổng hợp">Lần</th><th>Mác</th><th>Tbt</th><th>Dp</th><th>Thép chủ</th><th>Đai</th><th>GC</th>
+          <th>Tf×T</th><th>hc×tc</th><th>Mũi</th><th>Đai đầu</th><th>Bước</th><th>Đai đôi</th></tr></thead>
+        <tbody id="catRows"></tbody></table></div>
+      <div class="hint"><span id="catCount"></span> · bấm một dòng để điền thông số vào form.</div>
+      <div class="hint" id="catHint"></div>
     </fieldset>
     <div id="groups"></div>
 

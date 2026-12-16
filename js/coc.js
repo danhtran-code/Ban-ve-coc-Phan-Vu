@@ -15,6 +15,10 @@ export const DEFAULTS = {
   TM: 18, TG: 20, HW2: 18,
   BT_T: 12, BT_L: 450, BT_H: 200,
   VENT: null, VENT_D: 21, VENT_K: 1.5,   // VENT=null: tự động theo Do (>= 700 mới có lỗ thông hơi)
+  MUI: "nhon",                            // "nhon": mũi thép 6 cánh, "bang": mũi bằng (mặt bích như đầu trên)
+  // thép đai: vùng đai dày ở hai đầu, bước đai đầu / giữa, vùng đai đôi quanh L/5.
+  // Chiều dài vùng: số mm, "2Do", hoặc theo chiều dài đoạn cọc: "L", "L/4", "0.1L"; Z_DBL = 0: không có đai đôi.
+  N_DAI_DAU: 2, Z_END: "2Do", P_END: 50, P_MID: 80, Z_DBL: "2Do",
   BE_TONG: 80, L_MAX: "", TAI_TC: "......",
   TEN_BAN_VE: "", TEN_BAN_VE_EN: "", SO_HIEU_BV: "",
   DON_VI_AP_DUNG: "NHÀ MÁY SẢN XUẤT THUỘC PVI", DON_VI_AP_DUNG_EN: "PVI MANUFACTURING PLANT",
@@ -54,7 +58,7 @@ function pyRound(x) {
 
 export class LoiThongSo extends Error {}
 
-const FLOATS = ["Do", "Dp", "Di", "Dei", "D_PC", "D_GC", "L2", "MCR", "MU", "FS", "TF", "T", "HC", "TC", "TC_BT",
+const FLOATS = ["Do", "Dp", "Di", "Dei", "D_PC", "D_GC", "L2", "FS", "P_END", "P_MID", "TF", "T", "HC", "TC", "TC_BT",
   "W", "H", "HW1", "TM", "TG", "HW2", "BT_T", "BT_L", "BT_H", "VENT_D", "VENT_K", "BE_TONG"];
 
 function toNumber(v) {
@@ -69,16 +73,27 @@ export function normalize(p) {
   const q = { ...DEFAULTS };
   for (const [k, v] of Object.entries(p)) if (v !== null && v !== undefined && v !== "") q[k] = v;
   if ("VENT" in p) q.VENT = p.VENT;
+  for (const k of ["MCR", "MU"]) if (k in p && (p[k] === "" || p[k] === null)) q[k] = null;   // để trống: không lấy mặc định
   const errs = [];
   for (const k of FLOATS) {
     const x = toNumber(q[k]);
     if (!Number.isFinite(x)) errs.push(`${k}: '${q[k]}' không phải là số`);
     else q[k] = x;
   }
-  for (const k of ["N1", "N2"]) {
+  for (const k of ["MCR", "MU"]) {     // moment: để trống thì bảng ghi "......"
+    if (q[k] === null || q[k] === undefined || String(q[k]).trim() === "" || /^\.+$/.test(String(q[k]).trim())) { q[k] = null; continue; }
+    const x = toNumber(q[k]);
+    if (!Number.isFinite(x)) errs.push(`${k}: '${q[k]}' không phải là số`);
+    else q[k] = x;
+  }
+  for (const k of ["N1", "N2", "N_DAI_DAU"]) {
     const x = toNumber(q[k]);
     if (!Number.isFinite(x)) errs.push(`${k}: '${q[k]}' không phải là số nguyên`);
     else q[k] = Math.trunc(x);
+  }
+  q.MUI = String(q.MUI).toLowerCase().startsWith("b") ? "bang" : "nhon";
+  for (const k of ["Z_END", "Z_DBL"]) {
+    try { q[k] = parseZone(q[k], q.Do, k === "Z_DBL"); } catch (e) { errs.push(`${k}: ${e.message}`); }
   }
   if (errs.length) throw new LoiThongSo(errs.join("; "));
   const { Do, Dp, Di } = q;
@@ -91,10 +106,13 @@ export function normalize(p) {
     [(Do - Dp) / 2 > q.D_PC, "Lớp bê tông bảo vệ quá mỏng: (Do - Dp)/2 phải lớn hơn ØPC"],
     [q.TC < q.H && q.H < q.T, "Phải có tc < h < T"],
     [1 + q.W < q.TF - 5, "Phải có 1 + w < Tf - 5 (mép vát nằm trên mặt bích)"],
-    [q.T <= (Do - Di) / 2 + 1e-6, "Bề rộng mặt bích T không được lớn hơn thành cọc (Do - Di)/2"],
+    [q.T <= 1.5 * (Do - Di) / 2 + 1e-6 && Do - 2 * q.T > 0, "Bề rộng mặt bích T quá lớn so với thành cọc (Do - Di)/2"],
     [q.HC > q.TF + 20, "Chiều cao măng xông hc phải lớn hơn Tf + 20"],
     [q.L2 > q.TF, "L2 phải lớn hơn Tf"],
-    [q.TM < Do / 5, "Tm phải nhỏ hơn chiều cao mũi Do/5"],
+    [q.MUI === "bang" || q.TM < Do / 5, "Tm phải nhỏ hơn chiều cao mũi Do/5"],
+    [q.N_DAI_DAU === 1 || q.N_DAI_DAU === 2, "Số lớp đai đầu phải là 1 hoặc 2"],
+    [q.P_END > 0 && q.P_MID > 0, "Bước đai phải lớn hơn 0"],
+    [q.Z_END.kind !== "none", "Vùng đai đầu không được bằng 0"],
   ];
   const bad = chk.filter(([ok]) => !ok).map(([, m]) => m);
   if (bad.length) throw new LoiThongSo(bad.join("; "));
@@ -106,6 +124,39 @@ export function normalize(p) {
   q.TEN_BAN_VE_EN = q.TEN_BAN_VE_EN || `DRIVEN SPUN PILE ${ten}`;
   if (!q.SO_HIEU_BV) throw new LoiThongSo("Chưa nhập số hiệu bản vẽ");
   return q;
+}
+
+/**
+ * Chiều dài vùng đai: số mm | "kDo" | "L" | "L/n" | "kL" (theo chiều dài đoạn cọc) | 0 (không có).
+ * Trả {kind: "mm"|"do"|"frac"|"none", mm, frac, k, txt}.
+ */
+export function parseZone(v, Do, allowNone = false) {
+  if (v && typeof v === "object" && v.kind) return v;
+  const s = String(v ?? "").trim().replace(/\s+/g, "").replace(",", ".");
+  const n = Number(s);
+  if (s !== "" && Number.isFinite(n)) {
+    if (n === 0) {
+      if (!allowNone) throw new Error("phải lớn hơn 0");
+      return { kind: "none", txt: "0" };
+    }
+    if (n < 0) throw new Error("không được âm");
+    return { kind: "mm", mm: n, txt: num(n) };
+  }
+  let m = /^(\d*\.?\d+)?D[Oo]$/i.exec(s);
+  if (m) {
+    const k = m[1] ? Number(m[1]) : 1;
+    return { kind: "do", k, mm: k * Do, txt: `${num(k)}Do` };
+  }
+  const S = s.toUpperCase();
+  if (S === "L") return { kind: "frac", frac: 1, txt: "L" };
+  m = /^L\/(\d*\.?\d+)$/.exec(S);
+  if (m && Number(m[1]) >= 1) return { kind: "frac", frac: 1 / Number(m[1]), txt: `L/${num(Number(m[1]))}` };
+  m = /^(\d*\.?\d+)\*?L$|^L[X*](\d*\.?\d+)$/.exec(S);
+  if (m) {
+    const k = Number(m[1] ?? m[2]);
+    if (k > 0 && k <= 1) return { kind: "frac", frac: k, txt: `${num(k)}L` };
+  }
+  throw new Error(`'${v}' không hiểu — nhập số mm, 2Do, L, L/4 hoặc 0.1L${allowNone ? " (0 = không có)" : ""}`);
 }
 
 /** Gợi ý số hiệu theo mẫu đã dùng: PHC-C1100-D-CO11260000. */
@@ -146,6 +197,7 @@ function buildOnce(p, sheet, bump, force) {
   const VENT_D = p.VENT_D;
   const VENT = p.VENT_K * Do;
   const HAS_GC = N2 > 0;
+  const TIP = p.MUI !== "bang";          // mũi thép 6 cánh
 
   const R = Do / 2, Rp = Dp / 2, Ri = Di / 2;
   const Y_PC = Rp;
@@ -166,18 +218,27 @@ function buildOnce(p, sheet, bump, force) {
   let LD = 248 * sE;
   let XB = LD / 2;
   const GAP = 1.5 * sE;
-  const Z_END = 2 * Do;
-  const X_L5 = Math.ceil(Math.max(0.306 * LD, 3 * Do + 6 * sE) / 50) * 50;
-  const Z_DBL = [X_L5 - Do, X_L5 + Do];
+  // vùng đai: vẽ sơ đồ, chiều dài thật ghi trên kích thước; giới hạn theo LD để hình không vỡ bố cục
+  const ZE = p.Z_END, ZD = p.Z_DBL, P_END = p.P_END, P_MID = p.P_MID, END2 = p.N_DAI_DAU > 1;
+  const drawLen = (z, lo, hi) => Math.min(Math.max(z.kind === "frac" ? z.frac * LD : z.mm, lo * LD), hi * LD);
+  const END_FULL = ZE.kind === "frac" && ZE.frac >= 1;          // đai dày suốt đoạn cọc
+  const DBL = END_FULL || ZD.kind === "none" ? "none" : ZD.kind === "frac" && ZD.frac >= 1 ? "full" : "part";
+  let Z_END = END_FULL ? LD : drawLen(ZE, 0.06, 0.21);
+  const half = DBL === "part" ? drawLen(ZD, 0.06, 0.21) / 2 : 0;
+  const X_L5 = Math.ceil(Math.max(0.306 * LD, (END_FULL ? 0 : Z_END) + half + 6 * sE) / 50) * 50;
+  const Z_DBL = [X_L5 - half, X_L5 + half];
   if (Z_DBL[1] > XB - GAP - 2 * sE) {
     LD = 2 * (Z_DBL[1] + GAP + 4 * sE);
     XB = LD / 2;
+    if (END_FULL) Z_END = LD;
   }
 
   const FS_TXT = `Ø${num(FS)}`;
-  const T_END = `2${FS_TXT} a50, L=2Do=${f0(Z_END)} (*)`;
-  const T_A80 = `${FS_TXT} a80`;
-  const T_DBL = `2${FS_TXT} a80, L=2Do (**)`;
+  const N_END = END2 ? "2" : "";
+  const endLen = ZE.kind === "do" ? `${ZE.txt}=${f0(ZE.mm)}` : ZE.txt;
+  const T_END = END_FULL ? `${N_END}${FS_TXT} a${num(P_END)} (*)` : `${N_END}${FS_TXT} a${num(P_END)}, L=${endLen} (*)`;
+  const T_A80 = `${FS_TXT} a${num(P_MID)}`;
+  const T_DBL = DBL === "full" ? `2${FS_TXT} a${num(P_MID)} (**)` : `2${FS_TXT} a${num(P_MID)}, L=${ZD.txt} (**)`;
   const TC_TXT = `${num(TC)}(${num(TC_BT)})`;
 
   const bv = new BanVe(sheet);
@@ -215,9 +276,17 @@ function buildOnce(p, sheet, bump, force) {
 
   const PAIR = 0.3 * sE;
   const N_SYM = 3;
-  const ZONES = [[0, Z_END, 50, true], [Z_END, Z_DBL[0], 80, false], [Z_DBL[0], Z_DBL[1], 80, true],
-    [Z_DBL[1], LD - Z_DBL[1], 80, false], [LD - Z_DBL[1], LD - Z_DBL[0], 80, true],
-    [LD - Z_DBL[0], LD - Z_END, 80, false], [LD - Z_END, LD, 50, true]];
+  // đai suốt chiều dài: chia đều 5 khúc để ký hiệu đai hiện thành từng nhóm dọc thân cọc
+  const ZONES = END_FULL ? [0, 1, 2, 3, 4].map((i) => [(i * LD) / 5, ((i + 1) * LD) / 5, P_END, END2])
+    : DBL === "part" ? [[0, Z_END, P_END, END2], [Z_END, Z_DBL[0], P_MID, false], [Z_DBL[0], Z_DBL[1], P_MID, true],
+      [Z_DBL[1], LD - Z_DBL[1], P_MID, false], [LD - Z_DBL[1], LD - Z_DBL[0], P_MID, true],
+      [LD - Z_DBL[0], LD - Z_END, P_MID, false], [LD - Z_END, LD, P_END, END2]]
+    : [[0, Z_END, P_END, END2], [Z_END, LD - Z_END, P_MID, DBL === "full"], [LD - Z_END, LD, P_END, END2]];
+  // chuỗi kích thước vùng đai phía trên hình chiếu
+  const CHAIN = END_FULL ? [[0, LD], [T_END]]
+    : DBL === "part" ? [[0, Z_END, Z_DBL[0], Z_DBL[1], LD - Z_DBL[1], LD - Z_DBL[0], LD - Z_END, LD],
+      [T_END, T_A80, T_DBL, T_A80, T_DBL, T_A80, T_END]]
+    : [[0, Z_END, LD - Z_END, LD], [T_END, DBL === "full" ? T_DBL : T_A80, T_END]];
 
   const spiral_symbolic = (zones, lo, hi, gap = null, pair = PAIR) => {
     const xs = [];
@@ -233,7 +302,7 @@ function buildOnce(p, sheet, bump, force) {
   };
 
   // ------------------------------------------------------------------ hình chiếu
-  const elevation = (tip) => {
+  const elevation = (tip, vent) => {
     const v = bv.view(sE);
     const segs = [[0, XB - GAP], [XB + GAP, LD]];
     for (const [a, b] of segs) {
@@ -256,7 +325,7 @@ function buildOnce(p, sheet, bump, force) {
       v.view_arrow([LD + H_MUI + 2.4 * sE, 0], "F", [-1, 0]);
     } else {
       v.view_arrow([LD + 2.4 * sE, 0], "E", [-1, 0]);
-      if (VENT_ON) {
+      if (vent && VENT_ON) {
         v.rect(VENT - VENT_D / 2, -R, VENT_D, Tbt, L_KHUAT);
         const yv = -R + 3 * sE;
         v.leader([[VENT, -R + 1.4 * sE], [VENT + 5 * sE, yv], [VENT + 41 * sE, yv]],
@@ -265,12 +334,12 @@ function buildOnce(p, sheet, bump, force) {
       }
     }
     v.view_arrow([-2.4 * sE, 0], "E", [1, 0]);
-    const x4 = 0.27 * Z_END, x1 = Z_DBL[0] - 0.15 * (Z_DBL[0] - Z_END);
+    const d0 = DBL === "part" ? Z_DBL[0] : X_L5;
+    const x4 = 0.27 * Math.min(Z_END, 0.25 * LD), x1 = d0 - 0.15 * (d0 - (END_FULL ? 0 : Z_END));
     for (const [xs, lab, lk] of [[x4, "4", [-1, 0]], [x1, "1", [-1, 0]], [LD - x4, "4", [1, 0]]]) {
       v.section_pair([xs, R + 0.8 * sE], [xs, -R - 0.8 * sE], lab, lk);
     }
-    const pts = [0, Z_END, Z_DBL[0], Z_DBL[1], LD - Z_DBL[1], LD - Z_DBL[0], LD - Z_END, LD];
-    v.dim_chain(pts.map((q) => [q, R]), { offset: 7, texts: [T_END, T_A80, T_DBL, T_A80, T_DBL, T_A80, T_END] });
+    v.dim_chain(CHAIN[0].map((q) => [q, R]), { offset: 7, texts: CHAIN[1] });
     const yt = -R - 6.4 * sE;   // chữ L/5 lệch về phía đầu cọc, tránh ký hiệu mặt cắt 1
     v.dim([0, -R], [X_L5, -R], { offset: -8, text: "L/5", text_at: [0.35 * X_L5, yt] });
     v.dim([LD - X_L5, -R], [LD, -R], { offset: -8, text: "L/5", text_at: [LD - 0.35 * X_L5, yt] });
@@ -283,8 +352,8 @@ function buildOnce(p, sheet, bump, force) {
     return v;
   };
 
-  const v_tren = elevation(false);
-  const v_mui = elevation(true);
+  const v_tren = elevation(false, true);
+  const v_mui = elevation(TIP, false);
 
   // ------------------------------------------------------------------ HƯỚNG NHÌN E
   const vE = bv.view(sS);
@@ -324,61 +393,64 @@ function buildOnce(p, sheet, bump, force) {
   v22.leader([[HC * 0.8, R - TC / 2], [HC * 0.8 + 3 * sS, R + 5.5 * sS], [HC * 0.8 + 11.5 * sS, R + 5.5 * sS]],
     [`tc=${TC_TXT}`]);
 
-  // HƯỚNG NHÌN F
-  const vF = bv.view(sS);
-  vF.circle([0, 0], R);
-  vF.circle([0, 0], Ri, L_KHUAT);
-  const RF = R - H;
-  for (const ang of [30, 90, 150]) {
-    const c = Math.cos(rad(ang)), s = Math.sin(rad(ang));
-    const n = [-s * TG / 2, c * TG / 2];
-    for (const sg of [1, -1]) vF.line([-RF * c + sg * n[0], -RF * s + sg * n[1]], [RF * c + sg * n[0], RF * s + sg * n[1]]);
-    let k = 1.5 * sS;
-    while (k < RF) {
-      for (const sd of [1, -1]) {
-        for (const sg of [1, -1]) {
-          const bx = sd * k * c + sg * n[0], by = sd * k * s + sg * n[1];
-          vF.line([bx, by], [bx + sg * n[0] * 1.6, by + sg * n[1] * 1.6], L_PHU);
+  let vF = null, v33 = null;
+  if (TIP) {
+    // HƯỚNG NHÌN F
+    vF = bv.view(sS);
+    vF.circle([0, 0], R);
+    vF.circle([0, 0], Ri, L_KHUAT);
+    const RF = R - H;
+    for (const ang of [30, 90, 150]) {
+      const c = Math.cos(rad(ang)), s = Math.sin(rad(ang));
+      const n = [-s * TG / 2, c * TG / 2];
+      for (const sg of [1, -1]) vF.line([-RF * c + sg * n[0], -RF * s + sg * n[1]], [RF * c + sg * n[0], RF * s + sg * n[1]]);
+      let k = 1.5 * sS;
+      while (k < RF) {
+        for (const sd of [1, -1]) {
+          for (const sg of [1, -1]) {
+            const bx = sd * k * c + sg * n[0], by = sd * k * s + sg * n[1];
+            vF.line([bx, by], [bx + sg * n[0] * 1.6, by + sg * n[1] * 1.6], L_PHU);
+          }
         }
+        k += 1.125 * sS;
       }
-      k += 1.125 * sS;
     }
-  }
-  vF.dim([0, -RF], [0, RF], { offset: D0, text: "Do-2h=<>" });
-  vF.dim([0, -R], [0, R], { offset: D0 - 5 });
-  vF.section_pair([0, R + SM], [0, -R - SM], "3", [1, 0]);
-  const pw = [RF * 0.75 * Math.cos(rad(30)), RF * 0.75 * Math.sin(rad(30)) + TG / 2];
-  const yw = R + (Do / sS <= 28 ? 2.25 : 0.9) * sS;
-  vF.leader([pw, [0.87 * R, yw], [0.87 * R + 10.5 * sS, yw]], ["HÀN GÓC / FILLET WELD", `hw2=${num(HW2)}`]);
-  const pf = [RF * 0.6 * Math.cos(rad(-30)), RF * 0.6 * Math.sin(rad(-30))];
-  vF.leader([pf, [R + 1.25 * sS, -R - 0.25 * sS], [R + 8.75 * sS, -R - 0.25 * sS]],
-    [`6 CÁNH @60°, Tg=${num(TG)}`, "6 FINS @60°"]);
+    vF.dim([0, -RF], [0, RF], { offset: D0, text: "Do-2h=<>" });
+    vF.dim([0, -R], [0, R], { offset: D0 - 5 });
+    vF.section_pair([0, R + SM], [0, -R - SM], "3", [1, 0]);
+    const pw = [RF * 0.75 * Math.cos(rad(30)), RF * 0.75 * Math.sin(rad(30)) + TG / 2];
+    const yw = R + (Do / sS <= 28 ? 2.25 : 0.9) * sS;
+    vF.leader([pw, [0.87 * R, yw], [0.87 * R + 10.5 * sS, yw]], ["HÀN GÓC / FILLET WELD", `hw2=${num(HW2)}`]);
+    const pf = [RF * 0.6 * Math.cos(rad(-30)), RF * 0.6 * Math.sin(rad(-30))];
+    vF.leader([pf, [R + 1.25 * sS, -R - 0.25 * sS], [R + 8.75 * sS, -R - 0.25 * sS]],
+      [`6 CÁNH @60°, Tg=${num(TG)}`, "6 FINS @60°"]);
 
-  // MẶT CẮT 3-3
-  const v33 = bv.view(sS);
-  const XL3 = -10 * sS;
-  v33.line([XL3, R], [0, R]);
-  v33.line([XL3, -R], [0, -R]);
-  v33.line([0, -R], [0, R]);
-  v33.rect(-TF, Ri, TF, R - Ri);
-  v33.hatch([[[-TF, Ri], [0, Ri], [0, R], [-TF, R]]], "ANSI31");
-  v33.line([XL3, Ri], [-TF, Ri]);
-  v33.hatch([[[XL3, Ri], [-TF, Ri], [-TF, R], [XL3, R]]], "AR-CONC");
-  v33.line([XL3, Y_PC], [-TF, Y_PC], L_THEP);
-  if (HAS_GC) v33.line([XL3, Y_GC], [-TF, Y_GC], L_THEP);
-  v33.line([-TF, -R], [-TF, 0], L_PHU);
-  v33.rect(0, -RF, TM, 2 * RF);
-  v33.hatch([[[0, -RF], [TM, -RF], [TM, RF], [0, RF]]], "ANSI31");
-  v33.polyline([[TM, RF], [H_MUI, 0], [TM, -RF]]);
-  v33.break_line([XL3, -R - sS], [XL3, R + sS], { amp: 1.0, waves: 2 });
-  v33.centerline([XL3, 0], [H_MUI, 0]);
-  v33.dim([XL3, -R], [XL3, R], { offset: -5 });
-  v33.dim([0, R], [H_MUI, R], { offset: 4, text: "Do/5=<>" });
-  v33.leader([[TM / 2, -RF + sS], [3.5 * sS, -R - 2.75 * sS], [10 * sS, -R - 2.75 * sS]], [`Tm=${num(TM)}`]);
-  v33.leader([[TM + 0.3 * (H_MUI - TM), RF * 0.6], [10 * sS, 0.76 * R], [22.5 * sS, 0.76 * R]],
-    [`CÁNH / FIN Tg=${num(TG)}`]);
-  v33.leader([[TM, -RF * 0.4], [10 * sS, -0.76 * R], [27.5 * sS, -0.76 * R]],
-    ["HÀN GÓC / FILLET WELD", `hw2=${num(HW2)}`]);
+    // MẶT CẮT 3-3
+    v33 = bv.view(sS);
+    const XL3 = -10 * sS;
+    v33.line([XL3, R], [0, R]);
+    v33.line([XL3, -R], [0, -R]);
+    v33.line([0, -R], [0, R]);
+    v33.rect(-TF, Ri, TF, R - Ri);
+    v33.hatch([[[-TF, Ri], [0, Ri], [0, R], [-TF, R]]], "ANSI31");
+    v33.line([XL3, Ri], [-TF, Ri]);
+    v33.hatch([[[XL3, Ri], [-TF, Ri], [-TF, R], [XL3, R]]], "AR-CONC");
+    v33.line([XL3, Y_PC], [-TF, Y_PC], L_THEP);
+    if (HAS_GC) v33.line([XL3, Y_GC], [-TF, Y_GC], L_THEP);
+    v33.line([-TF, -R], [-TF, 0], L_PHU);
+    v33.rect(0, -RF, TM, 2 * RF);
+    v33.hatch([[[0, -RF], [TM, -RF], [TM, RF], [0, RF]]], "ANSI31");
+    v33.polyline([[TM, RF], [H_MUI, 0], [TM, -RF]]);
+    v33.break_line([XL3, -R - sS], [XL3, R + sS], { amp: 1.0, waves: 2 });
+    v33.centerline([XL3, 0], [H_MUI, 0]);
+    v33.dim([XL3, -R], [XL3, R], { offset: -5 });
+    v33.dim([0, R], [H_MUI, R], { offset: 4, text: "Do/5=<>" });
+    v33.leader([[TM / 2, -RF + sS], [3.5 * sS, -R - 2.75 * sS], [10 * sS, -R - 2.75 * sS]], [`Tm=${num(TM)}`]);
+    v33.leader([[TM + 0.3 * (H_MUI - TM), RF * 0.6], [10 * sS, 0.76 * R], [22.5 * sS, 0.76 * R]],
+      [`CÁNH / FIN Tg=${num(TG)}`]);
+    v33.leader([[TM, -RF * 0.4], [10 * sS, -0.76 * R], [27.5 * sS, -0.76 * R]],
+      ["HÀN GÓC / FILLET WELD", `hw2=${num(HW2)}`]);
+  }
 
   // MẶT CẮT 1-1 và 4-4
   const R_GC = Rp - D_PC / 2 - D_GC / 2 - 4;
@@ -576,7 +648,7 @@ function buildOnce(p, sheet, bump, force) {
 
   // ------------------------------------------------------------------ CHI TIẾT ĐẦU ĐOẠN CỌC
   const vD = bv.view(sE);
-  const XD = Math.max(56 * sE, Z_END + 6 * sE);
+  const XD = Math.max(56 * sE, (END_FULL ? 0 : Z_END) + 6 * sE);
   vD.line([0, R], [XD, R]);
   vD.line([0, -R], [XD, -R]);
   vD.line([0, -R], [0, R]);
@@ -584,15 +656,20 @@ function buildOnce(p, sheet, bump, force) {
   vD.centerline([0, 0], [XD, 0]);
   vD.line([TF, Y_PC], [XD, Y_PC], L_THEP);
   if (HAS_GC) vD.line([TF, Y_GC], [Math.min(L2, XD), Y_GC], L_THEP);
-  for (const x of spiral_symbolic([[0, Z_END, 50, true], [Z_END, XD + 40 * sE, 80, false]], TF + 15, XD - 0.8 * sE)) {
+  const ZD_ZONES = END_FULL ? [[0, XD + 40 * sE, P_END, END2]]
+    : [[0, Z_END, P_END, END2], [Z_END, XD + 40 * sE, P_MID, DBL === "full"]];
+  for (const x of spiral_symbolic(ZD_ZONES, TF + 15, XD - 0.8 * sE)) {
     vD.line([x, 0], [x, Y_PC], L_THEP);
   }
   for (const xe of [TF, HC]) vD.line([xe, -R], [xe, 0], L_PHU);
   vD.detail_callout([1.2 * sE, R - 0.8 * sE], 2.8 * sE, "1");
   vD.dim([0, 0], [0, Rp], { offset: -5, text: "Dp/2=<>" });
   vD.dim([0, -R], [0, R], { offset: -11 });
-  vD.dim([0, -R], [Z_END, -R], { offset: -6, text: T_END });
-  vD.dim([Z_END, -R], [XD, -R], { offset: -6, text: T_A80 });
+  if (END_FULL) vD.dim([0, -R], [XD, -R], { offset: -6, text: T_END });
+  else {
+    vD.dim([0, -R], [Z_END, -R], { offset: -6, text: T_END });
+    vD.dim([Z_END, -R], [XD, -R], { offset: -6, text: DBL === "full" ? T_DBL : T_A80 });
+  }
   const yD = R + 5.2 * sE;
   vD.leader([[XD - 18 * sE, Y_PC], [XD - 15 * sE, yD], [XD - 2 * sE, yD]], [`N1 Ø${num(D_PC)}`]);
   if (HAS_GC) {
@@ -615,7 +692,7 @@ function buildOnce(p, sheet, bump, force) {
     });
   };
 
-  const row2 = [vE, v22, vF, v33, v11, v44];
+  const row2 = [vE, v22, vF, v33, v11, v44].filter(Boolean);
   const Y_ROW3 = 58.5 + 7.8 + Math.max(...[vHN, vBT, vA, v1, vD].map((v) => size(v)[1]));
   const need = size(v_tren)[1] + size(v_mui)[1] + Math.max(...row2.map((v) => size(v)[1])) + 7.8;
   const GAP_ROW = 7.7;
@@ -627,7 +704,7 @@ function buildOnce(p, sheet, bump, force) {
     y -= h + GAP_ROW;
   }
   place_row([[vE, "HƯỚNG NHÌN E", "VIEW E"], [v22, "MẶT CẮT 2-2", "SECTION 2-2"],
-    [vF, "HƯỚNG NHÌN F", "VIEW F"], [v33, "MẶT CẮT 3-3", "SECTION 3-3"],
+    ...(TIP ? [[vF, "HƯỚNG NHÌN F", "VIEW F"], [v33, "MẶT CẮT 3-3", "SECTION 3-3"]] : []),
     [v11, "MẶT CẮT 1-1", "SECTION 1-1"], [v44, "MẶT CẮT 4-4", "SECTION 4-4"]], y, 22, 408);
   place_row([[vHN, "HÀN NỐI CỌC VÀ BẢN TÁP", "PILE SPLICE & SPLICE PLATES"],
     [vBT, "BỐ TRÍ BẢN TÁP", "SPLICE PLATE LAYOUT"],
@@ -636,6 +713,16 @@ function buildOnce(p, sheet, bump, force) {
 
   // ------------------------------------------------------------------ GHI CHÚ, BẢNG, KHUNG TÊN
   const l_max = p.L_MAX || ".........";
+  const P1 = num(P_END), P2 = num(P_MID);
+  const noteEnd = END_FULL ? [`9. (*) ĐAI a${P1} SUỐT CHIỀU DÀI ĐOẠN CỌC`, `   SPIRAL a${P1} OVER FULL SEGMENT LENGTH`]
+    : ZE.kind === "do" ? [`9. (*) VÙNG ĐAI DÀY ${ZE.txt} = ${f0(ZE.mm)} TỪ MỖI ĐẦU ĐOẠN CỌC`,
+      `   DENSE SPIRAL ZONE ${ZE.txt} = ${f0(ZE.mm)} FROM EACH PILE END`]
+      : [`9. (*) VÙNG ĐAI DÀY DÀI ${ZE.txt} TỪ MỖI ĐẦU ĐOẠN CỌC`, `   DENSE SPIRAL ZONE ${ZE.txt} LONG FROM EACH PILE END`];
+  const hz = ZD.kind === "do" ? `${num(ZD.k / 2)}Do` : ZD.kind === "mm" ? num(ZD.mm / 2) : `${num(+(ZD.frac / 2).toFixed(4))}L`;
+  const noteDbl = DBL === "part" ? [`10. (**) ĐAI ĐÔI a${P2} TỪ L/5 - ${hz} ĐẾN L/5 + ${hz} TÍNH TỪ MỖI ĐẦU`,
+    `   DOUBLE SPIRAL a${P2} AT L/5 ± ${hz} FROM EACH END`]
+    : DBL === "full" ? [`10. (**) ĐAI ĐÔI a${P2} GIỮA HAI VÙNG ĐAI DÀY`, `   DOUBLE SPIRAL a${P2} BETWEEN DENSE ZONES`]
+      : ["10. KHÔNG BỐ TRÍ ĐAI ĐÔI", "   NO DOUBLE SPIRAL ZONE"];
   const notes = [
     "1. BÊ TÔNG / CONCRETE:",
     `- CƯỜNG ĐỘ / STRENGTH: ${num(p.BE_TONG)} MPa`,
@@ -660,10 +747,7 @@ function buildOnce(p, sheet, bump, force) {
     "6. TIÊU CHUẨN NGHIỆM THU / ACCEPTANCE: TCVN 7888:2014",
     `7. CHIỀU DÀI ĐOẠN DÀI NHẤT / MAX. SEGMENT LENGTH: ${l_max} m`,
     "8. L: CHIỀU DÀI ĐOẠN CỌC / PILE SEGMENT LENGTH",
-    `9. (*) VÙNG ĐAI DÀY 2Do = ${f0(Z_END)} TỪ MỖI ĐẦU ĐOẠN CỌC`,
-    `   DENSE SPIRAL ZONE 2Do = ${f0(Z_END)} FROM EACH PILE END`,
-    "10. (**) ĐAI ĐÔI a80 TỪ L/5 - 1Do ĐẾN L/5 + 1Do TÍNH TỪ MỖI ĐẦU",
-    "   DOUBLE SPIRAL a80 AT L/5 ± 1Do FROM EACH END",
+    ...noteEnd, ...noteDbl,
     "11. VỊ TRÍ VÙNG ĐAI TRÊN HÌNH CHIẾU CHỈ LÀ SƠ ĐỒ",
     "   SPIRAL ZONES ON ELEVATIONS ARE SCHEMATIC",
     "12. SỨC CHỊU TẢI (Mcr, Mu) THEO JIS A5373:2016",
@@ -686,7 +770,7 @@ function buildOnce(p, sheet, bump, force) {
     { vn: "LOẠI", en: "CLASS", value: LOAI, width: 14 },
     { vn: "THÉP DỰ ỨNG LỰC", en: "PC BAR", cols: [["ØPC", "(mm)", D_PC, 20], ["N1", "(thanh/nos)", N1, 20]] },
     { vn: "MOMENT UỐN TIÊU CHUẨN", en: "STANDARD BENDING MOMENT",
-      cols: [["Mcr - gây nứt", "(kN.m)", MCR, 21], ["Mu - phá hủy", "(kN.m)", MU, 21]] },
+      cols: [["Mcr - gây nứt", "(kN.m)", MCR ?? "......", 21], ["Mu - phá hủy", "(kN.m)", MU ?? "......", 21]] },
     { vn: "THÉP GIA CƯỜNG GC", en: "REINFORCED BAR GC",
       cols: [["ØGC", "(mm)", HAS_GC ? D_GC : "-", 16], ["N2", "(thanh/nos)", HAS_GC ? N2 : "-", 16],
         ["L2", "(mm)", HAS_GC ? L2 : "-", 16]] },
@@ -694,8 +778,9 @@ function buildOnce(p, sheet, bump, force) {
     { vn: "MẶT BÍCH", en: "END FLANGE", cols: [["Tf", "(mm)", TF, 14], ["T", "(mm)", T, 14]] },
     { vn: "MĂNG XÔNG", en: "COLLAR", cols: [["hc", "(mm)", HC, 14], ["tc", "(mm)", TC_TXT, 14]] },
     { vn: "CHI TIẾT A", en: "DETAIL A", cols: [["w", "(mm)", W, 13], ["h", "(mm)", H, 13], ["hw1", "(mm)", HW1, 13]] },
-    { vn: "MŨI CỌC 6 CÁNH", en: "6-FIN PILE TIP", cols: [["Tm", "(mm)", TM, 9.75], ["Tg", "(mm)", TG, 9.75],
-      ["H", "(mm)", f0(H_MUI), 9.75], ["hw2", "(mm)", HW2, 9.75]] },
+    TIP ? { vn: "MŨI CỌC 6 CÁNH", en: "6-FIN PILE TIP", cols: [["Tm", "(mm)", TM, 9.75], ["Tg", "(mm)", TG, 9.75],
+      ["H", "(mm)", f0(H_MUI), 9.75], ["hw2", "(mm)", HW2, 9.75]] }
+      : { vn: "MŨI CỌC", en: "PILE TIP", value: "BẰNG / FLAT", width: 39 },
     { vn: "TẢI THI CÔNG (T)", en: "INSTALL. LOAD (T)", value: p.TAI_TC || "......" },
   ]);
 

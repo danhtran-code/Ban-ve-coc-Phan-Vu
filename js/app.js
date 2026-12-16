@@ -4,6 +4,7 @@ import { setFonts } from "./pvcad.js";
 import { build, DEFAULTS, PRESETS, VENT_MIN_DO, goi_y_so_hieu, LoiThongSo } from "./coc.js";
 import { writeDxf } from "./dxf.js";
 import { flatten, paintCanvas, paintPdf } from "./paint.js";
+import { loadCatalog, entryParams, DERIVED_NOTE } from "./catalog.js";
 
 const FONT_FILES = {
   STANDARD_VN: "fonts/OpenSans-Regular.ttf",
@@ -17,11 +18,13 @@ const GROUPS = [
   ["Thép dự ứng lực", [["D_PC", "ØPC", "mm"], ["N1", "N1", "thanh"]]],
   ["Moment uốn tiêu chuẩn", [["MCR", "Mcr – gây nứt", "kN.m"], ["MU", "Mu – phá hủy", "kN.m"]]],
   ["Thép gia cường GC", [["D_GC", "ØGC", "mm"], ["N2", "N2 (0 = không có)", "thanh"], ["L2", "L2", "mm"]]],
-  ["Thép đai", [["FS", "ØFs", "mm"]]],
+  ["Thép đai", [["FS", "ØFs", "mm"], ["N_DAI_DAU", "Đai vùng đầu", "", "sel", [["1", "1 lớp (đơn)"], ["2", "2 lớp (kép)"]]],
+    ["P_END", "Bước đai đầu", "mm"], ["P_MID", "Bước đai giữa", "mm"],
+    ["Z_END", "Vùng đai đầu", "mm, 2Do, L/4, 0.1L", "txt"], ["Z_DBL", "Vùng đai đôi quanh L/5", "0 = không có", "txt"]]],
   ["Mặt bích", [["TF", "Tf – dày", "mm"], ["T", "T – rộng", "mm"]]],
   ["Măng xông", [["HC", "hc – cao", "mm"], ["TC", "tc – dày", "mm"], ["TC_BT", "tc khi có bản táp", "mm"]]],
   ["Chi tiết A (mép vát)", [["W", "w", "mm"], ["H", "h", "mm"], ["HW1", "hw1 – hàn góc", "mm"]]],
-  ["Mũi cọc 6 cánh", [["TM", "Tm", "mm"], ["TG", "Tg – cánh", "mm"], ["HW2", "hw2 – hàn góc", "mm"], ["H_MUI", "H = Do/5", "mm", "ro"]]],
+  ["Mũi cọc", [["MUI", "Kiểu mũi", "", "sel", [["nhon", "Mũi thép 6 cánh"], ["bang", "Mũi bằng"]]], ["TM", "Tm", "mm"], ["TG", "Tg – cánh", "mm"], ["HW2", "hw2 – hàn góc", "mm"], ["H_MUI", "H = Do/5", "mm", "ro"]]],
   ["Bản táp (4 tấm)", [["BT_T", "Dày", "mm"], ["BT_L", "Dài cung", "mm"], ["BT_H", "Cao", "mm"]]],
   ["Ghi chú & bảng", [["BE_TONG", "Cường độ bê tông", "MPa"], ["L_MAX", "Đoạn dài nhất (trống = ……)", "m", "txt"], ["TAI_TC", "Tải thi công", "T", "txt"]]],
 ];
@@ -34,8 +37,9 @@ let last = null;       // kết quả dựng gần nhất
 let urls = [];
 
 $("#groups").innerHTML = GROUPS.map(([g, items]) => `<fieldset class="${items.length > 3 ? "full" : ""}"><legend>${g}</legend><div class="grid">` +
-  items.map(([k, lab, unit, kind]) => `<label><b>${lab}</b>${unit ? ` (${unit})` : ""}` +
-    `<input name="${k}" ${kind === "txt" ? "" : 'inputmode="decimal"'} ${kind === "ro" ? "readonly tabindex=-1" : ""}></label>`).join("") +
+  items.map(([k, lab, unit, kind, opts]) => `<label><b>${lab}</b>${unit ? ` (${unit})` : ""}` +
+    (kind === "sel" ? `<select name="${k}">${opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>`
+      : `<input name="${k}" ${kind === "txt" ? "" : 'inputmode="decimal"'} ${kind === "ro" ? "readonly tabindex=-1" : ""}>`) + `</label>`).join("") +
   `</div></fieldset>`).join("");
 
 function fill(obj) {
@@ -43,6 +47,7 @@ function fill(obj) {
     const el = f.elements[k];
     if (!el) continue;
     if (k === "VENT") el.value = v === null || v === undefined ? "auto" : String(v);
+    else if (v !== null && typeof v === "object") el.value = v.txt ?? "";
     else el.value = v ?? "";
   }
   derive();
@@ -69,6 +74,7 @@ function derive() {
   $("#ventHint").innerHTML = (v === "auto" ? `Tự động: cọc đóng từ D${VENT_MIN_DO} trở lên mới có lỗ thông hơi. ` : "") +
     `D${Do || "?"} → <span class="badge">${on ? "CÓ lỗ thông hơi" : "KHÔNG có lỗ thông hơi"}</span>`;
   f.VENT_D.disabled = f.VENT_K.disabled = !on;
+  f.TM.disabled = f.TG.disabled = f.HW2.disabled = f.MUI.value === "bang";
   localStorage.setItem("coc-form", JSON.stringify(collect()));
 }
 
@@ -88,8 +94,8 @@ async function loadResources() {
     if (!r.ok) throw new Error(`Không tải được ${u}`);
     return r[kind]();
   };
-  const [sheet, template, ...bufs] = await Promise.all([
-    get("assets/sheet.json", "json"), get("assets/template_base.dxf", "text"),
+  const [sheet, template, catalog, ...bufs] = await Promise.all([
+    get("assets/sheet.json", "json"), get("assets/template_base.dxf", "text"), get("assets/danh_muc_coc.json", "json"),
     ...Object.values(FONT_FILES).map((u) => get(u, "arrayBuffer")),
   ]);
   const fonts = {}, b64 = {};
@@ -105,7 +111,7 @@ async function loadResources() {
     b64[k] = btoa(bin);
   }));
   setFonts(fonts);
-  return { sheet, template, fonts, b64 };
+  return { sheet, template, catalog, fonts, b64 };
 }
 
 function render() {
@@ -183,13 +189,70 @@ $("#bPng").onclick = act(() => {
   cv.toBlob((b) => download(b, `${last.kq.name}.png`), "image/png");
 });
 
+// ---------------------------------------------------------------- danh mục tham khảo
+let CAT = [];
+const MUI_TXT = { nhon: "nhọn", bang: "bằng" };
+
+function catSetup() {
+  const byDo = {};
+  for (const e of CAT) byDo[e.Do] = (byDo[e.Do] || 0) + 1;
+  $("#catDo").innerHTML = Object.keys(byDo).map(Number).sort((a, b) => a - b)
+    .map((d) => `<option value="${d}">D${d} – ${byDo[d]} loại</option>`).join("");
+  const Do = numv(f.Do.value);
+  if (byDo[Do]) $("#catDo").value = String(Do);
+  for (const id of ["#catDo", "#catMui", "#catGc"]) $(id).onchange = catList;
+  $("#catSum").textContent = `${CAT.length} loại cọc từ ${CAT.reduce((s, e) => s + e.n, 0)} dòng của bảng tổng hợp`;
+  catList();
+}
+
+function catList() {
+  const Do = Number($("#catDo").value), mui = $("#catMui").value, gc = $("#catGc").value;
+  const rows = CAT.filter((e) => e.Do === Do && (!mui || e.MUI === mui) && (!gc || (gc === "co") === (e.N2 > 0)));
+  $("#catRows").innerHTML = rows.map((e) => `<tr data-id="${e.id}" title="Bấm để điền thông số loại này (TT trong bảng: ${e.tt.join(", ")}${e.n > e.tt.length ? ", …" : ""})">` +
+    `<td>${e.n}</td><td>${e.BE_TONG}</td><td>${e.Tbt}</td><td>${e.Dp}</td><td>${e.N1}Ø${e.D_PC}</td><td>Ø${e.FS}</td>` +
+    `<td>${e.N2 > 0 ? `${e.N2}Ø${e.D_GC}` : "–"}</td><td>${e.TF}×${e.T}</td><td>${e.HC}×${e.TC}</td><td>${MUI_TXT[e.MUI]}</td>` +
+    `<td>${esc(e.Z_END)}</td><td>a${e.P_END}/a${e.P_MID}</td><td>${e.Z_DBL === 0 ? "–" : esc(e.Z_DBL)}</td></tr>`).join("") ||
+    `<tr><td colspan="13">Không có loại nào khớp bộ lọc.</td></tr>`;
+  $("#catCount").textContent = `${rows.length} loại`;
+}
+
+function clearDerived() {
+  for (const el of f.querySelectorAll(".derived")) { el.classList.remove("derived"); el.removeAttribute("title"); }
+}
+
+function catApply(id) {
+  const e = CAT[id];
+  const { params, derived } = entryParams(e);
+  clearDerived();
+  fill(params);
+  for (const k of derived) {
+    const el = f.elements[k];
+    if (!el) continue;
+    el.classList.add("derived");
+    el.title = "Suy ra, bảng tổng hợp không có: " + (DERIVED_NOTE[k] || "");
+  }
+  for (const tr of $("#catRows").querySelectorAll("tr.on")) tr.classList.remove("on");
+  $(`#catRows tr[data-id="${id}"]`)?.classList.add("on");
+  $("#catHint").innerHTML = `Đã điền loại D${e.Do} dùng ${e.n} lần trong bảng (TT ${e.tt.join(", ")}${e.n > e.tt.length ? ", …" : ""}). ` +
+    `<span class="derived-chip">Ô vàng</span> là giá trị suy ra theo tỷ lệ bản C1100 vì bảng không có — cần kiểm tra lại. ` +
+    `Mcr, Mu để trống (bảng ghi "......").`;
+  goiY();
+  render();
+}
+
+$("#catRows").onclick = (ev) => {
+  const tr = ev.target.closest("tr[data-id]");
+  if (tr) catApply(Number(tr.dataset.id));
+};
+f.addEventListener("input", (ev) => { if (ev.target.classList?.contains("derived")) { ev.target.classList.remove("derived"); ev.target.removeAttribute("title"); } });
+
 let timer = null;
 const schedule = () => { clearTimeout(timer); timer = setTimeout(() => R && render(), 450); };
 f.addEventListener("input", () => { derive(); schedule(); });
 f.addEventListener("change", () => { derive(); schedule(); });
 f.addEventListener("submit", (e) => { e.preventDefault(); render(); });
 $("#goiY").onclick = () => { goiY(); schedule(); };
-$("#reset").onclick = () => { fill({ ...DEFAULTS, ...PRESETS[$("#preset").value], SO_HIEU_BV: "" }); goiY(); render(); };
+$("#reset").onclick = () => { clearDerived(); fill({ ...DEFAULTS, ...PRESETS[$("#preset").value], SO_HIEU_BV: "" }); goiY(); render(); };
 $("#preset").onchange = () => $("#reset").onclick();
 $("#cv").onclick = () => $("#img").classList.toggle("zoom");
 $("#preset").innerHTML = Object.keys(PRESETS).map((k) => `<option>${k}</option>`).join("");
@@ -208,5 +271,7 @@ $("#preset").innerHTML = Object.keys(PRESETS).map((k) => `<option>${k}</option>`
     $("#status").textContent = "";
     return;
   }
+  CAT = loadCatalog(R.catalog);
+  catSetup();
   render();
 })();

@@ -2,6 +2,7 @@
 
 Đây là bản gốc chạy bằng Python, giữ lại để tham khảo và để sinh lại dữ liệu cho bản web.
 Bản dùng hằng ngày là bản JavaScript ở thư mục gốc repo, chạy thẳng trên GitHub Pages.
+Bản Python không có danh mục tham khảo, ô nhập thép đai và tuỳ chọn mũi bằng (chỉ có ở bản JS).
 Các lệnh dưới đây chạy trong thư mục `python/`.
 
 Nhập thông số cọc trên trình duyệt, app dựng bản vẽ A3 theo template Phan Vũ và cho tải
