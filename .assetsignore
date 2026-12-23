@@ -1,0 +1,14 @@
+.git
+.github
+.gitignore
+.nojekyll
+.assetsignore
+.cloudflare
+.venv
+__pycache__
+output
+python
+tools
+package.json
+*.md
+*.ods
